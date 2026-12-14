@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B1234567 HW07 黑白棋 Othello</title>
+<style>
+:root{--bg:#f5f3ee;--ink:#2a2a28;--dim:#8a8780;--line:#dcd8cf;--board:#4a6b5d;--cell:#55776a;--accent:#d9824b}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 20px;background:var(--bg);color:var(--ink);
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+main{width:min(520px,100%);text-align:center}
+h1{font-size:1.3rem;font-weight:600;margin:0 0 4px;letter-spacing:.06em}
+.sub{color:var(--dim);font-size:.85rem;margin:0 0 20px}
+.score{display:flex;justify-content:center;gap:12px;margin-bottom:14px}
+.score div{display:flex;align-items:center;gap:10px;padding:6px 18px;border-radius:999px;font-size:.85rem;color:var(--dim);border:1.5px solid var(--line);transition:border-color .3s,color .3s}
+.score div::before{content:"";width:14px;height:14px;border-radius:50%;background:#222}
+.score #pw::before{background:#fff;border:1.5px solid #bbb}
+.score div.on{border-color:var(--accent);color:var(--ink)}
+.score b{font-size:1.15rem;font-weight:600;color:var(--ink);min-width:1.4em;text-align:left}
+#status{min-height:1.8em;font-size:.95rem;margin-bottom:12px;color:var(--ink)}
+#status.think::after{content:"…";animation:blink 1s steps(3) infinite}
+@keyframes blink{50%{opacity:.2}}
+.board{width:100%;aspect-ratio:1;padding:8px;border-radius:12px;background:var(--board);box-shadow:0 10px 30px rgba(40,50,45,.18)}
+.grid{display:grid;grid:repeat(8,1fr)/repeat(8,1fr);gap:2px;width:100%;height:100%}
+.cell{position:relative;border:0;padding:10%;border-radius:3px;cursor:default;perspective:300px;background:var(--cell)}
+.cell.legal{cursor:pointer}
+.cell.legal::after{content:"";position:absolute;inset:40%;border-radius:50%;background:rgba(255,255,255,.45);transition:inset .15s,background .15s}
+.cell.legal:hover::after{inset:30%;background:rgba(255,255,255,.85)}
+.cell:focus-visible{outline:2px solid var(--accent);outline-offset:1px;z-index:2}
+.cell.last::before{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;margin:-3.5px;border-radius:50%;background:var(--accent);z-index:3;pointer-events:none}
+.disc{position:relative;width:100%;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,1.3,.5,1)}
+.disc.w{transform:rotateY(180deg)}
+.disc.drop{animation:drop .3s ease-out}
+@keyframes drop{from{transform:translateY(-30px) scale(1.3);opacity:0}}
+.disc.w.drop{animation:dropw .3s ease-out}
+@keyframes dropw{from{transform:rotateY(180deg) translateY(-30px) scale(1.3);opacity:0}}
+.disc i{position:absolute;inset:0;border-radius:50%;backface-visibility:hidden;box-shadow:0 2px 4px rgba(0,0,0,.28)}
+.disc .bk{background:#222}
+.disc .wh{background:#fafaf7;transform:rotateY(180deg)}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:20px;align-items:center}
+.ctrl button,.ctrl select{font:inherit;font-size:.85rem;padding:7px 16px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;transition:border-color .2s}
+.ctrl button:hover,.ctrl select:hover{border-color:var(--ink)}
+.ctrl button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ctrl button[aria-pressed=false]{color:var(--dim);text-decoration:line-through}
+.ctrl :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>B1234567 HW07 黑白棋 Othello</h1>
+  <p class="sub">你執黑棋先手，電腦執白棋後手。夾住對方的棋子就能翻面。</p>
+  <div class="score">
+    <div id="pb">你 (黑)<b id="nb">2</b></div>
+    <div id="pw">電腦 (白)<b id="nw">2</b></div>
+  </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div class="board"><div class="grid" id="grid"></div></div>
+  <div class="ctrl">
+    <select id="level" aria-label="難度"><option value="0">簡單</option><option value="2" selected>普通</option><option value="4">困難</option></select>
+    <button class="main" id="reset">重新開始</button>
+    <button id="bgm" aria-pressed="true">音樂</button>
+    <button id="sfx" aria-pressed="true">音效</button>
+  </div>
+</main>
+
+<script>
+const H=1, C=-1; // 玩家=黑(1) 先手；電腦=白(-1) 後手
+const W=[100,-20,10,5,5,10,-20,100,-20,-50,-2,-2,-2,-2,-50,-20,10,-2,1,1,1,1,-2,10,5,-2,1,0,0,1,-2,5,5,-2,1,0,0,1,-2,5,10,-2,1,1,1,1,-2,10,-20,-50,-2,-2,-2,-2,-50,-20,100,-20,10,5,5,10,-20,100];
+const D8=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const $=id=>document.getElementById(id);
+let b,turn,over,timer,last=-1;
+
+/* ---------- 規則 ---------- */
+function flips(bd,i,p){
+  const r=i>>3,c=i&7,out=[];
+  for(const [dr,dc] of D8){
+    let y=r+dr,x=c+dc,line=[];
+    while(y>=0&&y<8&&x>=0&&x<8&&bd[y*8+x]===-p){line.push(y*8+x);y+=dr;x+=dc;}
+    if(line.length&&y>=0&&y<8&&x>=0&&x<8&&bd[y*8+x]===p) out.push(...line);
+  }
+  return out;
+}
+function moves(bd,p){const m=[];for(let i=0;i<64;i++) if(!bd[i]&&flips(bd,i,p).length) m.push(i);return m;}
+function apply(bd,i,p){const nb=bd.slice();nb[i]=p;for(const f of flips(bd,i,p)) nb[f]=p;return nb;}
+const sum=bd=>bd.reduce((a,v)=>a+v,0);
+
+/* ---------- 電腦 AI（Alpha-Beta） ---------- */
+function ev(bd){let s=0;for(let i=0;i<64;i++) s+=W[i]*bd[i];return s+6*(moves(bd,1).length-moves(bd,-1).length);}
+function ab(bd,p,d,al,be){
+  const m=moves(bd,p);
+  if(!m.length){const o=moves(bd,-p); if(!o.length) return p*sum(bd)*1000; return -ab(bd,-p,d,-be,-al);}
+  if(d===0) return p*ev(bd);
+  m.sort((x,y)=>W[y]-W[x]);
+  let best=-Infinity;
+  for(const i of m){
+    const v=-ab(apply(bd,i,p),-p,d-1,-be,-al);
+    if(v>best) best=v; if(best>al) al=best; if(al>=be) break;
+  }
+  return best;
+}
+function pick(){
+  const m=moves(b,C), lv=+$('level').value;
+  if(lv===0) return m[Math.floor(Math.random()*m.length)];
+  let best=-Infinity,bm=[];
+  for(const i of m){
+    const v=-ab(apply(b,i,C),H,lv-1,-Infinity,Infinity);
+    if(v>best){best=v;bm=[i];} else if(v===best) bm.push(i);
+  }
+  return bm[Math.floor(Math.random()*bm.length)];
+}
+
+/* ---------- 音效與背景音樂（Web Audio 合成，無需外部檔案） ---------- */
+let ac,mGain,bGain,sOn=true,bOn=true,step=0,nextT=0,bTimer;
+function audio(){
+  if(!ac){
+    ac=new (window.AudioContext||window.webkitAudioContext)();
+    mGain=ac.createGain(); mGain.gain.value=.9; mGain.connect(ac.destination);
+    bGain=ac.createGain(); bGain.gain.value=.5; bGain.connect(mGain);
+  }
+  if(ac.state==='suspended') ac.resume();
+  return ac;
+}
+function tone(f,t,dur,type,vol,dest,f2){
+  const o=ac.createOscillator(),g=ac.createGain();
+  o.type=type; o.frequency.setValueAtTime(f,t); if(f2) o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+.01); g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g); g.connect(dest||mGain); o.start(t); o.stop(t+dur+.05);
+}
+function sfx(kind,extra=0){
+  if(!sOn) return; audio(); const t=ac.currentTime+extra;
+  if(kind==='place') tone(520,t,.12,'sine',.35,0,160);
+  if(kind==='flip') tone(700+Math.random()*80,t,.07,'triangle',.18,0,380);
+  if(kind==='pass') tone(110,t,.35,'sawtooth',.12);
+  if(kind==='win') [523,659,784,1047].forEach((f,i)=>tone(f,t+i*.14,.4,'triangle',.3));
+  if(kind==='lose') [392,330,262,196].forEach((f,i)=>tone(f,t+i*.2,.45,'triangle',.28));
+  if(kind==='draw') [440,440].forEach((f,i)=>tone(f,t+i*.2,.3,'triangle',.25));
+}
+const CH=[[220,262,330],[175,220,262],[262,330,392],[196,247,294]]; // Am F C G
+const PAT=[0,1,2,1,2,1,0,1];
+function bgmTick(){
+  if(!bOn||!ac) return;
+  while(nextT<ac.currentTime+.6){
+    const ch=CH[Math.floor(step/8)%4], n=ch[PAT[step%8]];
+    tone(n*2,nextT,.5,'triangle',.07,bGain);
+    if(step%8===0) tone(ch[0]/2,nextT,2.2,'sine',.09,bGain);
+    nextT+=.3; step++;
+  }
+}
+function startBgm(){ audio(); if(bTimer) return; nextT=ac.currentTime+.1; bgmTick(); bTimer=setInterval(bgmTick,200); }
+function stopBgm(){ clearInterval(bTimer); bTimer=null; }
+$('bgm').onclick=e=>{bOn=!bOn;e.currentTarget.setAttribute('aria-pressed',bOn);bOn?startBgm():stopBgm();};
+$('sfx').onclick=e=>{sOn=!sOn;e.currentTarget.setAttribute('aria-pressed',sOn);audio();};
+addEventListener('pointerdown',()=>{if(bOn) startBgm();},{once:true});
+
+/* ---------- 畫面 ---------- */
+const cells=[...Array(64)].map((_,i)=>{
+  const c=document.createElement('button');
+  c.className='cell'; c.setAttribute('aria-label','第'+((i>>3)+1)+'列第'+((i&7)+1)+'行');
+  c.onclick=()=>humanMove(i); $('grid').appendChild(c); return c;
+});
+function setDisc(i,v,anim,delay=0){
+  const c=cells[i]; let d=c.firstElementChild;
+  if(!v){ if(d) d.remove(); return; }
+  if(!d){
+    d=document.createElement('div'); d.className='disc'+(v===C?' w':'')+(anim==='drop'?' drop':'');
+    d.innerHTML='<i class="bk"></i><i class="wh"></i>'; c.appendChild(d);
+    d.addEventListener('animationend',()=>d.classList.remove('drop'),{once:true});
+  } else {
+    d.style.transitionDelay=delay+'ms'; d.classList.toggle('w',v===C);
+  }
+}
+function updateUI(){
+  const nb=b.filter(v=>v===H).length, nw=b.filter(v=>v===C).length;
+  $('nb').textContent=nb; $('nw').textContent=nw;
+  $('pb').classList.toggle('on',!over&&turn===H); $('pw').classList.toggle('on',!over&&turn===C);
+  const lm=!over&&turn===H?moves(b,H):[];
+  cells.forEach((c,i)=>{c.classList.toggle('legal',lm.includes(i)); c.classList.toggle('last',i===last); c.disabled=!lm.includes(i);});
+}
+const say=(t,cls='')=>{$('status').textContent=t;$('status').className=cls;};
+
+/* ---------- 流程 ---------- */
+function newGame(){
+  clearTimeout(timer);
+  b=Array(64).fill(0); b[27]=C;b[36]=C;b[28]=H;b[35]=H; turn=H; over=false; last=-1;
+  cells.forEach(c=>{const d=c.firstElementChild; if(d) d.remove();});
+  [27,28,35,36].forEach(i=>setDisc(i,b[i]));
+  updateUI(); say('輪到你了（黑棋）');
+}
+function play(i,p){
+  const fl=flips(b,i,p), r=i>>3, c=i&7;
+  const dist=x=>Math.max(Math.abs((x>>3)-r),Math.abs((x&7)-c));
+  fl.sort((x,y)=>dist(x)-dist(y));
+  b=apply(b,i,p); last=i;
+  setDisc(i,p,'drop'); sfx('place');
+  fl.forEach((f,k)=>{setDisc(f,p,'flip',120+k*90); sfx('flip',(120+k*90)/1000);});
+  updateUI();
+  timer=setTimeout(next,300+fl.length*90+350);
+}
+function humanMove(i){
+  if(over||turn!==H||b[i]||!flips(b,i,H).length) return;
+  cells.forEach(c=>c.disabled=true); play(i,H);
+}
+function next(){
+  const opp=-turn;
+  if(moves(b,opp).length){ turn=opp; }
+  else if(moves(b,turn).length){
+    sfx('pass'); say((opp===H?'你':'電腦')+'沒有可下的位置，跳過回合');
+    timer=setTimeout(()=>{updateUI(); turnStart();},900); return;
+  } else return end();
+  updateUI(); turnStart();
+}
+function turnStart(){
+  if(turn===H){ say('輪到你了（黑棋）'); }
+  else { say('電腦思考中','think'); timer=setTimeout(()=>play(pick(),C),600+Math.random()*400); }
+}
+function end(){
+  over=true; updateUI();
+  const s=sum(b), nb=b.filter(v=>v===H).length, nw=b.filter(v=>v===C).length;
+  if(s>0){say(`你贏了！${nb} : ${nw}`);sfx('win');}
+  else if(s<0){say(`電腦獲勝 ${nw} : ${nb}，再試一次吧`);sfx('lose');}
+  else {say(`平手！${nb} : ${nw}`);sfx('draw');}
+}
+$('reset').onclick=newGame; $('level').onchange=newGame;
+newGame();
+</script>
+</body>
+</html>
