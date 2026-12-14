@@ -59,7 +59,6 @@ h1{font-size:1.3rem;font-weight:600;margin:0 0 4px;letter-spacing:.06em}
   <div id="status" role="status" aria-live="polite"></div>
   <div class="board"><div class="grid" id="grid"></div></div>
   <div class="ctrl">
-    <select id="level" aria-label="難度"><option value="0">簡單</option><option value="2" selected>普通</option><option value="4">困難</option></select>
     <button class="main" id="reset">重新開始</button>
     <button id="bgm" aria-pressed="true">音樂</button>
     <button id="sfx" aria-pressed="true">音效</button>
@@ -102,8 +101,7 @@ function ab(bd,p,d,al,be){
   return best;
 }
 function pick(){
-  const m=moves(b,C), lv=+$('level').value;
-  if(lv===0) return m[Math.floor(Math.random()*m.length)];
+  const m=moves(b,C), lv=4; // 固定困難模式
   let best=-Infinity,bm=[];
   for(const i of m){
     const v=-ab(apply(b,i,C),H,lv-1,-Infinity,Infinity);
@@ -223,7 +221,7 @@ function end(){
   else if(s<0){say(`電腦獲勝 ${nw} : ${nb}，再試一次吧`);sfx('lose');}
   else {say(`平手！${nb} : ${nw}`);sfx('draw');}
 }
-$('reset').onclick=newGame; $('level').onchange=newGame;
+$('reset').onclick=newGame;
 newGame();
 </script>
 </body>
